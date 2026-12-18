@@ -157,25 +157,38 @@ kubectl get pods,svc -n monitoring -o wide
 
 ---
 
-## 7. Application & Monitoring URLs (Windows Access)
+## 7. Application & Monitoring URLs (Windows Localhost Access)
 
-Forward the NodePort services to localhost on Windows:
+> [!NOTE]
+> All `http://127.0.0.1:<port>` URLs below are **temporary localhost tunnels** on the Windows host created by `minikube service ... --url` or `kubectl port-forward`. They remain active only while the tunnel terminal is running, dynamically change across tunnel sessions, and are **not publicly accessible**.
+
+### Monitoring Access Commands (Minikube Tunnel)
+
+Run each command in a separate PowerShell window and keep it open:
+
+```powershell
+# Prometheus tunnel (generated http://127.0.0.1:52406 during verification)
+minikube service prometheus -n monitoring --url
+
+# Grafana tunnel (generated http://127.0.0.1:55587 during verification)
+minikube service grafana -n monitoring --url
+```
+
+### Application Access Command (Port-Forward)
 
 ```powershell
 kubectl port-forward -n food-ordering svc/frontend 4200:80 --address 127.0.0.1
-kubectl port-forward -n monitoring svc/prometheus 9090:9090 --address 127.0.0.1
-kubectl port-forward -n monitoring svc/grafana 30300:3000 --address 127.0.0.1
 ```
 
-| Service | Local URL | Cluster Service / NodePort | Credentials |
+| Service | Verified Local Tunnel URL | Cluster Service / NodePort | Authentication |
 |---|---|---|---|
 | **Frontend (Angular + Nginx)** | http://127.0.0.1:4200 | `frontend.food-ordering` (`80:30080`) | None |
 | **Backend Health Probe** | http://127.0.0.1:4200/health | `backend.food-ordering:8080/health` | None |
 | **Backend Menu API** | http://127.0.0.1:4200/api/menu | `backend.food-ordering:8080/api/menu` | None |
 | **Backend Orders API** | http://127.0.0.1:4200/api/orders | `backend.food-ordering:8080/api/orders` | None |
 | **Spring Actuator Metrics** | http://127.0.0.1:4200/actuator/prometheus | `backend.food-ordering:8080/actuator/prometheus` | None |
-| **Prometheus UI** | http://127.0.0.1:9090 | `prometheus.monitoring` (`9090:30090`) | None |
-| **Grafana Dashboard & Alerts** | http://127.0.0.1:30300 | `grafana.monitoring` (`3000:30300`) | `admin` / `admin` |
+| **Prometheus UI** | http://127.0.0.1:52406 ([Graph](http://127.0.0.1:52406/graph?g0.expr=&g0.tab=1&g0.display_mode=lines&g0.show_exemplars=0&g0.range_input=1h)) | `prometheus.monitoring` (`9090:30090`) | None |
+| **Grafana Dashboard & Alerts** | http://127.0.0.1:55587/login | `grafana.monitoring` (`3000:30300`) | Configured in `monitoring/k8s/monitoring-stack.yaml` |
 
 ---
 
@@ -187,13 +200,13 @@ Spring Boot Actuator exposes histogram buckets (`http_server_requests_seconds_bu
    ```promql
    sum(rate(http_server_requests_seconds_count[5m]))
    ```
-   Calculates the total per-second HTTP request rate across all endpoints over a 5-minute rate window. Observed sample value during verification: `0.3285 req/s`.
+   Calculates the total per-second HTTP request rate across all endpoints over a 5-minute rate window. Observed value via Prometheus UI (`http://127.0.0.1:52406`): `0.2656 req/s` (`0.3285 req/s` during burst traffic).
 
 2. **95th Percentile HTTP Response Latency**
    ```promql
    histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket[5m])))
    ```
-   Aggregates Prometheus histogram bucket rates by `le` boundary and estimates the 95th percentile response duration in seconds.
+   Aggregates Prometheus histogram bucket rates by `le` boundary and estimates the 95th percentile response duration in seconds. Observed value via Prometheus UI (`http://127.0.0.1:52406`): `0.0928s` (`1.65s–2.95s` during controlled `delayMs=1500` alert testing).
 
 3. **HTTP 5xx Response Rate**
    ```promql
@@ -250,7 +263,7 @@ Invoke-RestMethod -Uri "http://127.0.0.1:4200/api/orders"
 
 1. **Frontend Nginx `host not found in upstream "backend"`:** If `06-frontend.yaml` is applied before `05-backend.yaml`, Nginx exits because `backend` DNS does not exist yet. Apply manifests in numeric order (`00` -> `07`) or run `kubectl rollout restart deployment/frontend -n food-ordering` after `service/backend` is created.
 2. **Missing `http_server_requests_seconds_bucket`:** Micrometer does not emit histogram buckets unless `management.metrics.distribution.percentiles-histogram.http.server.requests=true` is configured in `application.properties`.
-3. **Grafana Local Port Conflict:** Port `3000` can conflict with other local Node/Express apps on Windows; forwarding Grafana to `127.0.0.1:30300` (matching its NodePort `30300`) avoids conflicts.
+3. **Minikube Tunnel Ports:** On Windows with the Docker driver, `minikube service <name> -n monitoring --url` assigns ephemeral localhost ports (e.g., `http://127.0.0.1:52406` for Prometheus and `http://127.0.0.1:55587` for Grafana). These tunnel processes must stay running while accessing the UIs and are not externally reachable.
 
 ---
 
@@ -265,7 +278,10 @@ Invoke-RestMethod -Uri "http://127.0.0.1:4200/api/orders"
 
 ---
 
-## 13. GitHub Pull Request Submission Instructions
+## 13. GitHub Fork & Pull Request Submission
+
+- **Fork Repository:** https://github.com/Abhay936/SSED-ESE-Set-B
+- **Submitted Pull Request:** https://github.com/atindeRR/SSED-ESE-Set-B/pull/67
 
 1. Fork `https://github.com/atindeRR/SSED-ESE-Set-B` into your GitHub account (`Abhay936`).
 2. Configure remotes in the local repository:
@@ -279,4 +295,4 @@ Invoke-RestMethod -Uri "http://127.0.0.1:4200/api/orders"
    git commit -m "Implement Dockerfiles, k8s manifests, Prometheus & Grafana monitoring for Set B"
    git push -u origin master
    ```
-4. Open a Pull Request from `<YOUR_GITHUB_USERNAME>/SSED-ESE-Set-B:master` to `atindeRR/SSED-ESE-Set-B:master` with your name, roll number, deployed URLs, and summary of verified deliverables.
+4. Open a Pull Request from `<YOUR_GITHUB_USERNAME>/SSED-ESE-Set-B:master` to `atindeRR/SSED-ESE-Set-B:master` with your name, roll number, deployed tunnel details, and summary of verified deliverables.
